@@ -1,5 +1,7 @@
 # Recuperación en tres pantallas
 
+**Decisión posterior:** invitaciones retiradas de todo el sistema, conservando datos (DERCAS§19). Este cliente ya no las exponía y no necesita cambios en su login o recuperación. El WIP histórico no debe importarse ni reactivarse. La regresión posterior mantuvo138Jest+3setup y25checks de recuperación con el backend sin módulo de invitaciones.
+
 El propietario aprobó mínimo8 y verificación real antes de nueva contraseña. Son tres pantallas nativas con cabecera verde, superficie clara y pictogramas nativos, no un formulario único dividido solo visualmente.
 
 1. **Recuperar contraseña:** correo vacío, Enviar código y Volver al login. Respuesta genérica sin confirmar existencia o entrega.

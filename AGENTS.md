@@ -1,12 +1,16 @@
 # Aplicación móvil
 
+Decisión posterior vigente DERCAS§22: login temporal con respuesta CHANGE_INITIAL_PASSWORD, pase solo en memoria y cambio obligatorio por API, sin sesión comercial hasta nuevo login definitivo. Esta aprobación sustituye el pendiente histórico de alta/activación, no reintroduce invitaciones. Borrar pase y formularios al salir/background; no replay ni secretos en rutas/SecureStore.
+
+Acceso por cardinalidad aprobado (DERCAS§20): una empresa vinculada y autorizada abre Inicio sin selector; varias muestran selección/cambio; cero o empresa bloqueada muestra estado seguro sin registro. Nunca inferir unicidad si hay cursor ni convertir registros administrativos en pertenencias. Gestión empresarial exclusivaAdminWeb; no RUC/contactos fiscales como pantalla principal ni módulos comerciales ficticios. Revalidar al recuperar foco, conservar login/recuperación y aislamiento.
+
 Rediseño posterior aprobado: login exclusivamente por correo y contraseña, sin registro social/público ni accesos móviles a invitaciones. React Navigation/native-stack y dependencias Expo aprobados para retroceso nativo. La recuperación se mantiene; no auto-restaurar sesión ni ofrecer restore como acceso alternativo en el nuevo login. Backend/datos/SQL de invitaciones no se borran: siguen pausados y requieren revisión funcional separada. Consultar `docs/login-navigation-design.md`; las aprobaciones de UI de invitaciones siguientes son históricas, no rutas expuestas actualmente.
 
 Diseño adaptable móvil: reutilizar `src/layout.ts` y marcos de área segura/scroll; considerar ventana pequeña, horizontal, tablet, teclado y fuente ampliada sin cortar contenido ni desactivar escalado de texto. Ver `docs/responsive-mobile.md`. Esto no autoriza soporte web ni acredita pruebas en todos los dispositivos.
 
 Recuperación por pasos aprobada: mínimo8–128 con mayúscula/símbolo/sin espacios, código8 dígitos y reenvío60s. Verificar realmente en API antes de Nueva contraseña; pase privado solo en memoria, nunca navegación/almacenamiento. No degradar a verificación solo de formato si la API vieja no soporta verify. Ver `docs/recovery-steps.md`; aplicaciónSQL008/cambioDEV requieren aprobación operativa aparte.
 
-El WIP anterior de aceptación de invitaciones se conserva en su checkout original, fuera de esta rama de publicación. No añadir rutas o contratos de invitaciones a este incremento de acceso/recuperación.
+El propietario retiró las invitaciones de todo el sistema conservando datos (DERCAS§19). El WIP anterior permanece únicamente como historial en otro checkout: no importarlo ni reactivarlo. Este cliente no contiene método, contrato, pantalla ni ruta de aceptación; no se inventa un alta o activación sustituta. Recuperación de contraseña se mantiene.
 
 Consultar `../AGENTS.md` y `../docs/DERCAS.md` (especificación funcional vigente) en el workspace de contexto. El Word `../Contexto/WhatsCommerce-EC-Documentacion-Dercas.docx` es el antecedente histórico. Si faltan las fuentes vigentes, solicitarlas; este checkout no las sustituye.
 

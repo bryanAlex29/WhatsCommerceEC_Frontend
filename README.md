@@ -4,6 +4,10 @@ Cliente Android/iOS con Expo 58.0.26, React 19.3.0, React Native 0.88.1, Expo Se
 
 ## Alcance aprobado
 
+**Catálogo RF-07 posterior:** Inicio abre catálogo, búsqueda/filtros y detalle. Administrador empresarial gestiona productos/categorías y confirma desactivación; vendedor consulta. Sin fotos/variantes/existencias ficticias. [Implementación, seguridad y evidencia](docs/catalog.md). BackendSQL009/010 y su habilitaciónDEV requieren aprobación separada; el código móvil no los aplica ni ofrece registros de plataforma. Los apartados1.4 siguientes conservan su alcance histórico.
+
+**Acceso actualizado:** una empresa vinculada abreInicio directamente después de autorización; varias muestran selector/cambio; cero o empresa bloqueada no habilita acceso. Gestión y registro empresarial solo enAdminWeb. [Diseño, seguridad y pruebas](docs/company-entry.md). No se crean vínculos ni se activan empresas automáticamente.
+
 Recuperación actualizada: tres pantallas con verificación real previa, pase de un uso y contraseña mínima8. [Contrato, pruebas y límites DEV](docs/recovery-steps.md). SQL008 y la API nueva fueron habilitados enDEV tras aprobación operativa y respaldo restaurado; el propietario confirmó el funcionamiento después de probar Android. No acredita aceptación exhaustiva de iOS.
 
 **Actualización de diseño:** bienvenida con logo monocromático autorizado y login solo por correo/contraseña del administrador, sin invitaciones, registro social/público ni restauración como acceso alternativo. Recuperación conservada. Navegación nativa aprobada para retroceso: [login y navegación](docs/login-navigation-design.md). El diagnóstico está separado en «Comprobar conexión». Los módulos/pruebas de invitaciones anteriores quedan aislados, sin ruta en la app; no se borran datos ni se modifica el backend. Las descripciones de1.4/1.5 siguientes se conservan como antecedentes y no sustituyen este alcance actual.
@@ -45,10 +49,13 @@ API centralizada en `src/api/client.ts`; tipos y validadores de frontera en `src
 - `GET /api/companies/{companyId}` → representación discriminada BASIC/FULL completa. Identificador solicitado en ruta, sin cabecera/body empresarial paralelo.
 - `POST /api/auth/password-recovery/verify` con `{email,code}` → `{resetToken,expiresAt}` solo tras verificar el código.
 - `POST /api/auth/password-recovery/complete` con `{email,resetToken,password}` → `204`, sin sesión automática.
+- Catálogo bajo `/api/companies/{companyId}`: ocho operaciones de productos/categorías del contrato compartido§8, documentadas en[catálogo móvil](docs/catalog.md). Precio USD textual exacto; altas201, consultas/PATCH/desactivación200; POST/PATCH no se reproducen automáticamente.
 
 El selector ofrece «Cargar más empresas» hasta `nextCursor: null`; un cursor inválido elimina las páginas y reinicia una sola vez. Empresa ajena/inexistente tiene el mismo mensaje genérico. Estados bloqueados conservan la identidad, no la vista empresarial. Permisos no se deducen de JWT ni del selector. Foco de app revalida el contexto; al pasar a segundo plano se elimina la representación empresarial. No se promete detección instantánea de suspensión/revocación.
 
 ### Sesión y seguridad
+
+Ampliación de catálogo: `Session` conserva la propiedad exclusiva de credenciales y contexto. El `CatalogStore` nuevo posee solo datos efímeros ligados a la revisión del contexto; no recibe ni persiste tokens/productos/permisos. La descripción1.4 siguiente antecede esta separación de estado comercial.
 
 `src/auth/session.ts` es el único propietario de credenciales y datos privados, con adaptador seguro inyectable. Access solo en memoria; **solo refresh** se persiste en SecureStore, nunca AsyncStorage, contraseñas, permisos o datos empresariales. Guardado seguro antes de publicar sesión; fallo de guardado no presenta sesión válida. Opciones iOS `WHEN_UNLOCKED_THIS_DEVICE_ONLY`; sin biometría añadida. La documentación oficial [SecureStore SDK58](https://docs.expo.dev/versions/latest/sdk/securestore/) recomienda ~58.0.2 y soporta Android/iOS. El módulo fijado se incorporó con `EXPO_NO_DOTENV=1 npx expo install expo-secure-store@58.0.2 --npm`; el plugin configura exclusión del backup Android. Keychain iOS puede sobrevivir reinstalación: no restaurar automáticamente ni asumir logout por desinstalación. Compatibilidad estática comprobada; cifrado y comportamiento real del sistema aún requieren dispositivo.
 

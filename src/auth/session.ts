@@ -1,16 +1,22 @@
 import { ApiError, NetworkError, request, type Transport } from '../api/client';
 import { company, companyPage, ContractError, refreshToken, sessionTokens, userSelf, uuid, type Company, type CompanySelection, type SessionTokens, type UserSelf } from '../api/contracts';
 import type { SecureStorage } from './secureStorage';
+import { initialGrant, type InitialGrant } from './initial-access';
+import { newPasswordValid, passwordPolicyMessage } from './password-policy';
 
 export type SessionState = {
   user: UserSelf | null; company: Company | null; companies: CompanySelection[];
   nextCursor: string | null; listLoaded: boolean; busy: boolean; message: string;
+  initialRequired?: boolean;
 };
 const empty = (): SessionState => ({ user: null, company: null, companies: [], nextCursor: null, listLoaded: false, busy: false, message: '' });
 function message(error: unknown): string { return error instanceof ApiError || error instanceof NetworkError || error instanceof ContractError ? error.message : 'No se pudo completar la operación de forma segura.'; }
 class StaleResponse extends Error {}
+export type CompanyContext = { companyId: string; revision: number };
+export class WriteUnconfirmed extends Error { constructor() { super('No se pudo confirmar el resultado. Vuelve al catálogo y actualiza antes de intentar otra escritura.'); } }
+export class WriteReviewRequired extends Error { constructor() { super('La sesión necesita renovarse. Actualiza el acceso y revisa los datos antes de confirmar de nuevo.'); } }
 
-/** Único propietario de credenciales y datos privados; ningún token forma parte del snapshot UI. */
+/** Único propietario de credenciales y contexto; ningún token forma parte del snapshot UI. */
 export class Session {
   private state = empty();
   private listeners = new Set<() => void>();
@@ -28,6 +34,8 @@ export class Session {
   private selectedId: string | null = null;
   private storageBlocked = false;
   private authPending = false;
+  private initial: (InitialGrant & { email:string }) | null = null;
+  private lifecycleRevision = 0;
   constructor(private storage: SecureStorage, private transport: Transport = request) {}
   getSnapshot = (): SessionState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
@@ -53,6 +61,7 @@ export class Session {
     this.access = null; this.refresh = null; this.absoluteExpiry = null;
     this.selectedId = null; this.refreshFlight = null; this.listPending = false;
     this.authPending = false;
+    this.initial = null;
     this.state = empty(); this.update({});
   }
   private async revoke(token: string): Promise<boolean> {
@@ -74,15 +83,27 @@ export class Session {
     this.update({ user: tokens.user });
   }
   async login(email: string, password: string): Promise<void> {
-    if (this.authPending || this.state.busy || this.state.user) return;
+    if (this.authPending || this.state.busy || this.state.user || this.initial) return;
     if (this.storageBlocked) { this.update({ message: 'Vuelve a cerrar sesión para borrar el almacenamiento seguro antes de ingresar.' }); return; }
     const generation = this.generation;
+    const lifecycle = this.lifecycleRevision;
     this.authPending = true;
     this.update({ busy: true, message: '' });
     try {
       // Backend es autoridad de IDNA y contraseña; no transformar contraseña.
       if (!email.trim() || email.length > 1024 || !password || [...password].length > 128) throw new Error();
-      const tokens = sessionTokens(await this.call('/auth/login', { method: 'POST', body: { email: email.trim(), password } }));
+      const result = await this.call('/auth/login', { method: 'POST', body: { email: email.trim(), password } });
+      const grant = initialGrant(result);
+      if (grant) {
+        this.check(generation);
+        if (lifecycle !== this.lifecycleRevision) throw new ContractError();
+        // Never persist a restricted credential or load commercial data with it.
+        await this.serialized(async () => { this.check(generation); await this.storage.clear(); this.check(generation); });
+        if (lifecycle !== this.lifecycleRevision) throw new ContractError();
+        this.initial = { ...grant,email:email.trim() };
+        this.update({ initialRequired:true,message:'Establece tu contraseña definitiva para completar el acceso inicial.' }); return;
+      }
+      const tokens = sessionTokens(result);
       await this.publish(tokens, generation);
       await this.loadCompanies();
     } catch (error) {
@@ -92,9 +113,34 @@ export class Session {
       }
     } finally { if (generation === this.generation) { this.authPending = false; this.update({ busy: false }); } }
   }
+  async completeInitial(password: string, confirmation: string): Promise<void> {
+    const grant = this.initial;
+    if (!grant || this.authPending || this.state.busy) return;
+    if (!newPasswordValid(password) || password !== confirmation) { this.update({ message:password !== confirmation ? 'Las contraseñas no coinciden.' : passwordPolicyMessage }); return; }
+    const generation = this.generation; this.authPending = true; this.update({ busy:true,message:'' });
+    try {
+      const result = await this.call('/auth/initial-access/complete',{ method:'POST',body:{ email:grant.email,changeToken:grant.changeToken,password } });
+      this.check(generation); if (result !== undefined) throw new ContractError();
+      this.initial = null; this.update({ initialRequired:false,message:'Contraseña establecida. Inicia sesión con tu contraseña definitiva.' });
+    } catch (error) {
+      if (generation !== this.generation) return;
+      if (error instanceof ApiError && [400,429].includes(error.status) && error.code !== 'INVALID_INITIAL_ACCESS') this.update({ message:message(error) });
+      else {
+        this.initial = null;
+        this.update({ initialRequired:false,message:error instanceof ApiError && error.code === 'INVALID_INITIAL_ACCESS' ? error.message
+          : 'No se confirmó el cambio. No se repetirá automáticamente. Intenta ingresar con tu contraseña definitiva; si no funciona, contacta a plataforma para un nuevo acceso.' });
+      }
+    } finally { if (generation === this.generation) { this.authPending = false; this.update({ busy:false }); } }
+  }
+  cancelInitial() {
+    const changing=!!this.initial && this.authPending;
+    this.invalidate(); this.update({ message:changing
+      ? 'El cambio pudo haberse aplicado. No se repetirá automáticamente. Comprueba el login con tu contraseña definitiva antes de solicitar un nuevo acceso.'
+      : 'Acceso inicial descartado. La contraseña temporal pudo quedar consumida; contacta a plataforma si necesitas una nueva.' });
+  }
   /** No lectura/renovación automática al montar: solo acción explícita del usuario. */
   async restore(): Promise<void> {
-    if (this.authPending || this.state.busy || this.state.user) return;
+    if (this.authPending || this.state.busy || this.state.user || this.initial) return;
     if (this.storageBlocked) { this.update({ message: 'Vuelve a cerrar sesión para borrar el almacenamiento seguro antes de restaurar.' }); return; }
     const generation = this.generation;
     this.authPending = true;
@@ -150,6 +196,45 @@ export class Session {
       await this.handleProtectedError(error, generation); throw error;
     }
   }
+  /** Context handles contain no credentials and cease to be valid after focus/background/change/logout. */
+  companyContext(): CompanyContext | null {
+    return this.state.user && this.state.company?.status === 'ACTIVE' ? { companyId: this.state.company.id, revision: this.contextGeneration } : null;
+  }
+  private checkCompany(context: CompanyContext) {
+    if (!this.state.user || this.state.company?.id !== context.companyId || context.revision !== this.contextGeneration) throw new StaleResponse();
+  }
+  async companyRequest(context: CompanyContext, resource: string, method: 'GET' | 'POST' | 'PATCH' = 'GET', body?: unknown): Promise<unknown> {
+    this.checkCompany(context);
+    if (!/^\/(?:products|categories)(?:\/[0-9a-f-]{36})?(?:\/deactivate)?$/.test(resource.split('?')[0] ?? '') || resource.includes('#')) throw new ContractError();
+    const path = `/companies/${encodeURIComponent(context.companyId)}${resource}`;
+    const generation = this.generation;
+    try {
+      if (method === 'GET') return await this.get(path, context.revision);
+      if (!this.access) throw new ApiError(401, 'UNAUTHENTICATED');
+      // Deliberately no retry or automatic renewal for writes, even on expired access.
+      const result = await this.call(path, { method, body, access: this.access }, true);
+      this.checkCompany(context); return result;
+    } catch (error) {
+      this.check(generation); this.checkCompany(context);
+      if (error instanceof ApiError && error.code === 'ACCESS_TOKEN_EXPIRED' && method !== 'GET') throw new WriteReviewRequired();
+      if (method !== 'GET') await this.handleProtectedError(error, generation);
+      // Missing product and missing membership share404: revalidate company, don't guess which.
+      if (error instanceof ApiError && (error.status === 404 || (error.status === 403 && error.code === 'FORBIDDEN'))) {
+        try {
+          const current = company(await this.get(`/companies/${encodeURIComponent(context.companyId)}`, context.revision));
+          this.checkCompany(context);
+          if (current.id !== context.companyId || current.status !== 'ACTIVE') throw new ContractError();
+          this.update({ company: current });
+        } catch (verification) {
+          if (generation === this.generation && context.revision === this.contextGeneration) {
+            this.backToCompanies(); this.update({ message: message(verification) });
+          }
+        }
+      }
+      if (method !== 'GET' && (error instanceof NetworkError || (error instanceof ApiError && (error.status === 0 || error.status >= 500)))) throw new WriteUnconfirmed();
+      throw error;
+    }
+  }
   private async handleProtectedError(error: unknown, generation: number) {
     if (!(error instanceof ApiError)) return;
     if (error.status === 401) await this.failSession(error.message, generation);
@@ -203,7 +288,7 @@ export class Session {
   backToCompanies() {
     this.contextGeneration++; this.selectedId = null;
     this.abortCompanyRequests();
-    this.update({ company: null, busy: false });
+    this.update({ company: null, busy: this.authPending || this.listPending });
   }
   async selectCompany(id: string): Promise<void> {
     if (!this.state.user) return;
@@ -221,6 +306,19 @@ export class Session {
       if (generation === this.generation && context === this.contextGeneration) { this.selectedId = null; this.update({ company: null, message: message(error) }); }
     } finally { if (generation === this.generation && context === this.contextGeneration) this.update({ busy: false }); }
   }
-  suspendContext() { this.contextGeneration++; this.abortCompanyRequests(); this.update({ company: null, busy: this.authPending }); }
-  async focus() { if (this.selectedId) await this.selectCompany(this.selectedId); else if (this.state.user) await this.loadCompanies(); }
+  suspendContext() {
+    this.lifecycleRevision++;
+    if (this.initial) { this.cancelInitial(); return; }
+    this.contextGeneration++; this.abortCompanyRequests(); this.update({ company: null, busy: this.authPending });
+  }
+  async focus() {
+    if (!this.state.user || this.authPending || this.listPending) return;
+    const generation = this.generation;
+    this.contextGeneration++; this.abortCompanyRequests(); this.update({company:null});
+    await this.loadCompanies();
+    if (generation !== this.generation || !this.state.user || !this.state.listLoaded) return;
+    const only = this.state.nextCursor === null && this.state.companies.length === 1 ? this.state.companies[0] : undefined;
+    if ((!this.state.nextCursor && this.state.companies.length === 0) || (only && this.selectedId !== only.companyId)) { this.backToCompanies(); return; }
+    if (this.selectedId) await this.selectCompany(this.selectedId);
+  }
 }

@@ -124,7 +124,7 @@ export function PasswordRecoveryScreen({ onBack }: { onBack: (completed: boolean
     return () => { subscription.remove(); flow.dispose(); };
   }, [flow]);
   return <Context.Provider value={{ flow, onBack }}><Stack.Navigator screenOptions={{ gestureEnabled: true, headerShadowVisible: false, headerStyle: { backgroundColor: colors.primaryDark },
-    headerTintColor: colors.background, headerTitleAlign: 'center', headerBackButtonDisplayMode: 'minimal', statusBarStyle: 'light', contentStyle: { backgroundColor: colors.background } }}>
+    headerTintColor: colors.background, headerTitleAlign: 'center', headerBackButtonDisplayMode: 'minimal', contentStyle: { backgroundColor: colors.background } }}>
     <Stack.Screen name="RecoveryEmail" component={EmailRoute} options={{ title: 'Recuperar contraseña', headerLeft: () =>
       <Pressable accessibilityRole="button" accessibilityLabel="Retroceder al login" onFocus={() => setBackFocused(true)} onBlur={() => setBackFocused(false)}
         style={({ pressed }) => [styles.headerBack, (pressed || backFocused) && styles.headerBackFocus]} onPress={() => { flow.cancel(); onBack(false); }}>

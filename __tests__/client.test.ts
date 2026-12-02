@@ -50,3 +50,20 @@ it('propaga Retry-After acotado sin exponer el mensaje remoto', async () => {
   await expect(request('/auth/password-recovery/verify',{method:'POST'})).rejects.toMatchObject({code:'RATE_LIMITED',retryAfter:180});
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
+it.each(['products', 'categories'])('alta de %s exige201 y no acepta200 como éxito', async collection => {
+  const path = `/companies/11111111-1111-4111-8111-111111111111/${collection}`;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ synthetic: true }) });
+  await expect(request(path, { method: 'POST', body: { name: 'Synthetic' } })).resolves.toEqual({ synthetic: true });
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ synthetic: true }) });
+  await expect(request(path, { method: 'POST', body: { name: 'Synthetic' } })).rejects.toBeInstanceOf(ApiError);
+});
+it('PATCH usaJSON, conserva dinero textual y no reproduce solicitudes', async () => {
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ price: '0.10' }) });
+  await request('/companies/11111111-1111-4111-8111-111111111111/products/33333333-3333-4333-8333-333333333333', { method: 'PATCH', body: { price: '0.10' } });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'PATCH', body: '{"price":"0.10"}' });
+});
+it('conflicto código solo expone mensaje local conocido', async () => {
+  fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: { code: 'PRODUCT_CODE_ALREADY_EXISTS', message: 'PRIVATE SQL' } }) });
+  await expect(request('/companies/11111111-1111-4111-8111-111111111111/products', { method: 'POST' })).rejects.toThrow('Este código ya está registrado');
+});

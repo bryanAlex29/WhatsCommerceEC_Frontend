@@ -15,7 +15,10 @@
     "lint": "eslint .",
     "test": "jest --runInBand && npm run test:setup",
     "test:setup": "node --test scripts/setup-local.test.cjs",
-    "test:recovery:isolated": "node scripts/recovery-steps-isolated.mjs"
+    "test:recovery:isolated": "node scripts/recovery-steps-isolated.mjs",
+    "test:company-entry:isolated": "node scripts/company-entry-isolated.mjs",
+    "test:catalog:isolated": "node scripts/catalog-isolated.mjs",
+    "test:initial-access:isolated": "node scripts/initial-access-isolated.mjs"
   },
   "dependencies": {
     "@react-navigation/native": "7.5.2",
